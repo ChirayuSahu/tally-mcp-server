@@ -5,14 +5,64 @@ import * as m from './models.mjs';
 import { utility } from './utility.mjs';
 import { lstCollectionFields, lstPushXml, lstReportConfig, lstReportXml, xmlInvokeAction, xmlQueryCollection, xmlDeleteMasters } from './definition.mjs';
 
-const getTallyHost = () => process.env.TALLY_HOST || 'localhost'; // default to localhost
+// read lazily: this module is evaluated before dotenv.config() runs in mcp.mts
 const getTallyPort = () => parseInt(process.env.TALLY_PORT || '9000'); // default to 9000 XML port of Tally
+const getTallyHost = () => process.env.TALLY_HOST || 'localhost'; // default to localhost
 const lstPullReport: m.ModelPullReportInfo[] = lstReportConfig;
 
-const nEnv = new nunjucks.Environment();
+
+
+const nEnv = new nunjucks.Environment(null, { autoescape: false });
 nEnv.addFilter('formatDate', (dt: Date, format: string) => {
     return utility.Date.format(dt, format);
 });
+nEnv.addFilter('escapeDoubleQuotesTDL', escapeDoubleQuotesTDL);
+
+export function validateGSTINChecksum(gstin: string): boolean {
+    const gstinRegex = /^(0[1-9]|[123][0-9]|97|99)[A-Z]{3}[PCHFATBLJG][A-Z][0-9]{4}[A-Z][1-9]Z[0-9A-Z]$/;
+
+    if (!gstinRegex.test(gstin))
+        return false;
+
+    const gstnCodepointChars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const mod = 36;
+    let factor = 1, sum = 0, checkCodePoint = 0;
+
+    for (let i = 0; i <= 13; i++) { // iterate over the first 14 characters of the GSTIN
+        let codePoint = gstnCodepointChars.indexOf(gstin.charAt(i));
+        let digit = factor * codePoint;
+        factor = factor === 2 ? 1 : 2;
+        digit = (digit / mod) + (digit % mod);
+        sum += Math.floor(digit);
+    }
+    checkCodePoint = (mod - (sum % mod)) % mod;
+    return gstnCodepointChars.charAt(checkCodePoint) === gstin.charAt(gstin.length - 1);
+}
+
+export function escapeDoubleQuotesTDL(expr: string): string {
+    /*
+    Examples:
+    8X3Y = "8X3Y"
+    8X"Y = "8X" + $$StrByCharCode:34 + "Y"
+    "8X3 = $$StrByCharCode:34 + "8X3"
+    8X3" = "8X3" + $$StrByCharCode:34
+    */
+
+    let retval = expr;
+
+    // escape special XML characters excluding single and double quotes
+    retval = retval.replace(/\&/g, '&amp;');
+    retval = retval.replace(/\</g, '&lt;');
+    retval = retval.replace(/\>/g, '&gt;');
+
+    if (!retval.includes('"')) // no double quotes, safe to wrap in double quotes
+        retval = `"${retval}"`;
+    else if (retval.includes('"') && !retval.includes(`'`)) // contains double quotes but no single quotes, safe to wrap in single quotes
+        retval = `'${retval}'`;
+    else // replace instance of double quotes with $$StrByCharCode:34 and concatenate the string parts
+        retval = '("' + retval.replace(/\"/g, '" + \$\$\$StrByCharCode:34 + "') + '")'
+    return retval;
+}
 
 export function renameObjectArrayProperties(source: any[], keyMap: Map<string, string>): any[] {
     if (!Array.isArray(source) || source.length == 0)
@@ -32,6 +82,54 @@ export function renameObjectArrayProperties(source: any[], keyMap: Map<string, s
         }
         return renamed;
     });
+}
+
+export async function validateVoucherTypeParent(lstVoucherType: string[], targetParent: string, targetCompany?: string): Promise<string[]> {
+    let retval: string[] = []; // invalid ledgers
+    let lstVoucherTypeNames = await queryCollection('VoucherType', ['Name'], new Map<string, string>([['Eq_Parent', `$Parent = ${escapeDoubleQuotesTDL(targetParent)}`]]), targetCompany);
+
+    //validate each ledger against the list of existing ledger names and prepare a list of invalid ledgers
+    for (let voucherType of lstVoucherType) {
+        if (!lstVoucherTypeNames.some(item => item.Name === voucherType)) {
+            retval.push(voucherType);
+        }
+    }
+
+    return retval;
+}
+
+export async function validateLedgers(lstLedgers: string[], targetCompany?: string): Promise<string[]> {
+    let retval: string[] = []; // invalid ledgers
+    let lstLedgerNames = await queryCollection('Ledger', ['Name'], new Map<string, string>(), targetCompany);
+
+    //validate each ledger against the list of existing ledger names and prepare a list of invalid ledgers
+    for (let ledger of lstLedgers) {
+        if (!lstLedgerNames.some(item => item.Name === ledger)) {
+            retval.push(ledger);
+        }
+    }
+
+    return retval;
+}
+
+export async function validateVoucherDebitCreditBalancing(objVoucher: m.VoucherAccounting): Promise<boolean> {
+
+    let netDebitCredit = 0;
+
+    // multiply each amount by 100 to avoid floating point precision issues
+    for (let entry of objVoucher.accountingEntry) {
+        netDebitCredit += Math.round(entry.amount * 100);
+    }
+
+    return netDebitCredit === 0;
+}
+
+export async function stripExtraDecimalVoucherAmount(objVoucher: m.VoucherAccounting): Promise<void> {
+
+    // strip decimal places beyond 2 places for each accounting entry amount
+    for (let entry of objVoucher.accountingEntry) {
+        entry.amount = Math.round(entry.amount * 100) / 100;
+    }
 }
 
 export async function fetchReport(targetReport: string, inputParams: Map<string, any>): Promise<m.ModelPullResponse> {
@@ -184,10 +282,10 @@ export async function invokeTallyAction(targetAction: string, lstParameters: Map
 
 }
 
-export async function importMasters(targetMaster: string, objMasterInput: Map<string, any>): Promise<m.CreateUpdateDeleteStatus> {
+export async function importMastersTransactions(targetObjectXml: string, objInput: Map<string, any>): Promise<m.CreateUpdateDeleteStatus> {
     try {
-        let xmlTemplate = lstPushXml.get(targetMaster) || '';
-        let respContent = await sendTallyXml(xmlTemplate, objMasterInput); //send XML to Tally and get response
+        let xmlTemplate = lstPushXml.get(targetObjectXml) || '';
+        let respContent = await sendTallyXml(xmlTemplate, objInput); //send XML to Tally and get response
         const xmlParser = new XMLParser();
         let resultObj = xmlParser.parse(respContent);
         let retval: m.CreateUpdateDeleteStatus = resultObj['RESPONSE'];

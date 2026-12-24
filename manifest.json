@@ -2,8 +2,8 @@
   "manifest_version": "0.3",
   "name": "tally-mcp-server",
   "display_name": "Tally Prime",
-  "version": "7.4.0",
-  "description": "Expose Tally Prime ERP data to MCP-compatible clients like Claude Desktop.",
+  "version": "7.16.0",
+  "description": "Expose Tally Prime ERP data to MCP-compatible clients like Claude Desktop",
   "author": {
     "name": "Dhananjay Gokhale",
     "email": "info@excelkida.com",
@@ -24,7 +24,26 @@
       "args": [
         "${__dirname}/dist/index.mjs"
       ],
-      "env": {}
+      "env": {
+        "TALLY_PORT": "${user_config.TALLY_PORT}",
+        "TALLY_HOST": "${user_config.TALLY_HOST}"
+      }
+    }
+  },
+  "user_config": {
+    "TALLY_PORT": {
+      "type": "number",
+      "title": "Tally Port",
+      "description": "Port number for Tally XML server",
+      "required": false,
+      "default": 9000
+    },
+    "TALLY_HOST": {
+      "type": "string",
+      "title": "Tally Host",
+      "description": "Host name or IP address for Tally XML server",
+      "required": false,
+      "default": "localhost"
     }
   },
   "tools": [
@@ -95,6 +114,22 @@
     {
       "name": "ledger-create-update",
       "description": "create or update ledger master data in Tally Prime, returns success count of created and / or altered records"
+    },
+    {
+      "name": "journal-voucher",
+      "description": "creates or updates journal vouchers in Tally Prime, returns success count of created and / or altered records"
+    },
+    {
+      "name": "voucher-receipt",
+      "description": "creates receipt vouchers in Tally Prime, including bank allocation details, and returns success count of created and / or altered records"
+    },
+    {
+      "name": "voucher-payment",
+      "description": "creates payment vouchers in Tally Prime, including bank allocation details, and returns success count of created and / or altered records"
+    },
+    {
+      "name": "voucher-contra",
+      "description": "creates contra vouchers in Tally Prime for transfers between cash and bank ledgers, and returns success count of created and / or altered records"
     },
     {
       "name": "set-company",

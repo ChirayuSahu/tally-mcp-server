@@ -63,3 +63,29 @@ export interface CreateUpdateDeleteStatus {
     cancelled?: number;
     exceptions?: number;
 }
+
+export interface VoucherAccountingEntry {
+    ledgerName: string;
+    amount: number;
+    bankAllocations?: VoucherBankAllocation[];
+}
+
+export interface VoucherBankAllocation {
+    amount: number;
+    instrumentDate?: string | Date;
+    transactionType?: string;
+    instrumentNumber?: string;
+    bankName?: string;
+    virtualPaymentAddress?: string;
+}
+
+export interface VoucherBase {
+    date: string | Date;
+    voucherType: string;
+    voucherNumber?: string;
+    narration?: string;
+}
+
+export interface VoucherAccounting extends VoucherBase {
+    accountingEntry: VoucherAccountingEntry[];
+}

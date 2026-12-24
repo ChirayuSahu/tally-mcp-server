@@ -18,14 +18,23 @@ Port = 9000
 
 ## Download
 Avoid cloning repository directly. Utility is available for download (with required dependencies) on below link <br>
-[https://excelkida.com/resource/tally-mcp-server-v7.4.zip](https://excelkida.com/resource/tally-mcp-server-v7.4.zip)
+[https://excelkida.com/resource/tally-mcp-server-v7.16.zip](https://excelkida.com/resource/tally-mcp-server-v7.16.zip)
 
 One-click installer **extension** for **Claude Desktop**<br>
-[https://excelkida.com/resource/tally-mcp-server-v7.4.mcpb](https://excelkida.com/resource/tally-mcp-server-v7.4.mcpb)
+[https://excelkida.com/resource/tally-mcp-server-v7.16.mcpb](https://excelkida.com/resource/tally-mcp-server-v7.16.mcpb)
 
-Last updated: version **7.4** [03-Jul-2026]
+Last updated: version **7.16** [24-Dec-2026]
 
 Refer docs/CHANGELOG.md for details
+
+## Contact
+Project developed & maintained by:
+
+**Dhananjay Gokhale** <br>
+(Chartered Accountant)
+
+Email: **info@excelkida.com** <br>
+Whatsapp: **(+91) 90284-63366**
 
 ## Supported Platform
 Implementation was tested on below AI platform
@@ -33,7 +42,12 @@ Implementation was tested on below AI platform
 |Platform|Local|Remote|
 |--|--|--|
 |Claude AI| :heavy_check_mark: | :heavy_check_mark: |
-|ChatGPT|| :heavy_check_mark: |
+|ChatGPT| :heavy_check_mark: | :heavy_check_mark: |
+|Gemini|| :heavy_check_mark: |
+|Grok|| :heavy_check_mark: |
+|Mistral|| :heavy_check_mark: |
+|Sarvam Indus|| :heavy_check_mark: |
+|LM Studio| :heavy_check_mark: ||
 
 
 ## Setup (Local)
@@ -49,6 +63,8 @@ D:\Software\Tally MCP Server
 A sample setup for few popular tools is demonstrated.
 
 ### Claude Desktop
+Video tutorial: [Claude Desktop (extension)](https://www.youtube.com/watch?v=0xeVSe2otJM)
+
 Desktop version of Claude AI supports loading of local MCP server. Ensure you have Pro / Team / Max / Enterprise subscription of Claude, which supports higher limit compared to Free. MCP makes multiple calls to Tally for validation and inference, which might exhaust free limits quickly. Download Claude Desktop from following link
 [claude.ai/download](https://claude.ai/download)
 
@@ -58,25 +74,33 @@ Go to menu &gt; File &gt; Settings
 
 <image src="https://excelkida.com/image/github/claude-desktop-settings-menu.png" height="185" width="335">
 
-Extensions &gt; Advance Settings
+Desktop app &gt; Extensions &gt; Manage
 
-<image src="https://excelkida.com/image/github/claude-desktop-settings-extension.png" height="553" width="928">
+<image src="https://excelkida.com/image/github/claude-desktop-setting-app.png" height="788" width="1040" />
+
+Click **Advanced Settings** button
+
+<image src="https://excelkida.com/image/github/claude-desktop-extension-advance-settings.png" height="932" width="1072" />
 
 Click on install extension button
 
-<image src="https://excelkida.com/image/github/claude-desktop-extension-page.png" height="619" width="868">
+<image src="https://excelkida.com/image/github/claude-desktop-extension-page-1.png" height="1306" width="1580">
 
 Browse the extension file (with file extension mcpb) download at the start
 
-<image src="https://excelkida.com/image/github/claude-desktop-extension-install.png" height="843" width="696">
+<image src="https://excelkida.com/image/github/claude-desktop-extension-install-1.png" height="828" width="1026">
 
 A dialog window will appear asking *Do you want to install Tally Prime?* click **Install** button, which would install the Tally MCP Server
 
-#### Installation via Config file (via Developer menu)
+#### Installation via Config file
 
-Go to menu &gt; File &gt; Settings &gt; Developer
+Go to menu &gt; File &gt; Settings &gt; Desktop app &gt; Extensions > Manage
 
-<image src="https://excelkida.com/image/github/claude-desktop-developer-setting.png" height="751" width="1045" />
+<image src="https://excelkida.com/image/github/claude-desktop-setting-app.png" height="788" width="1040" />
+
+This will open Extension management page. Click **Edit config** button
+
+<image src="https://excelkida.com/image/github/claude-desktop-local-mcp.png" height="908" width="1068" />
 
 This will open My Computer window. Right click and edit **claude_desktop_config.json** file (via Notepad) with as below JSON
 ```json
@@ -97,10 +121,27 @@ Verify by clicking on Tools button and check if Tally Prime appears in the list 
 
 <image src="https://excelkida.com/image/github/claude-desktop-tally-mcp-server-tool-display.png" height="595" width="722" />
 
-### Perplexity Desktop
-Perplexity Desktop version for MacOS supports connecting to local MCP server. Configuration file (JSON format) is same as demonstrated for Claude Desktop. In absense of MacBook, documentation with screenshot could not be written. Kindly refer to below blog on perplexity website, which explains the steps.
+### ChatGPT Desktop
+Video tutorial: [ChatGPT Desktop](https://www.youtube.com/watch?v=RU1xmQilO1o)
 
-[Perplexity Desktop MCP Connectivity](https://www.perplexity.ai/help-center/en/articles/11502712-local-and-remote-mcps-for-perplexity)
+Download &amp; install ChatGPT Desktop from Microsoft Store. Login to it.
+
+Go to Edit &gt; Settings
+
+Navigate to Integration &gt; Plugins. Click **Add** button and choose **Add MCP Server**
+
+<image src="https://excelkida.com/image/github/chatgpt-desktop-plugin-add-mcp.png" height="798" width="1228">
+
+In the MCP settings page enter / apply below options or values <br>
+**Name** = *Tally Prime* (or any other value) <br>
+**Command to launch** = *node* <br>
+**Arguments** = *D:\\Software\\Tally MCP Server\\dist\\index.mjs* (or other path)
+
+<image src="https://excelkida.com/image/github/chatgpt-desktop-stdio-settings.png" height="884" width="866">
+
+Click **Save** button
+
+Close &amp; Re-Open ChatGPT Desktop app
 
 ## Setup (Cloud)
 This mode of setup is to be used, when using browser-based MCP client like ChatGPT, Claude AI, Copilot, OR mobile-based app for these LLM which cannot access Tally Prime running inside local PC. In this scenario, MCP Server needs to run as web-server, internally connected to Tally securely. Setup is quite complicated, and is covered in detail in **docs** folder of this project.
@@ -109,7 +150,7 @@ This mode of setup is to be used, when using browser-based MCP client like ChatG
 
 ## Available Tools
 
-This server currently exposes 19 MCP tools.
+This server currently exposes 23 MCP tools.
 
 ### metadata-collection
 Returns metadata for supported collections.
@@ -222,6 +263,9 @@ JSON: `{ "tableID": "..." }` with columns:
 1. `net_credit`
 1. `closing_balance` (number) [**negative** = Debit / **positive** = Credit]
 
+**Sample Prompt**
+I need trial balance for FY 2025-26 from my tally
+
 ### profit-loss
 Fetches profit and loss data for period.
 
@@ -238,6 +282,9 @@ JSON: `{ "tableID": "..." }` with columns:
 1. `group_name`
 1. `closing_balance` (number) [**negative** = Debit / **positive** = Credit]
 
+**Sample Prompt**
+Analyze profit loss for FY 2025-26 from my tally and display key ratio like Gross Profit Ratio, Net Profit Ratio, etc
+
 ### balance-sheet
 Fetches balance sheet data for period.
 
@@ -253,6 +300,9 @@ JSON: `{ "tableID": "..." }` with columns:
 1. `ledger_name`
 1. `group_name`
 1. `closing_balance` (number) [**negative** = Debit / **positive** = Credit]
+
+**Sample Prompt**
+Analyze balance sheet for FY 2025-26 from my tally and help me understand how is my business performing with some key ratios
 
 ### stock-summary
 Fetches stock item summary for period.
@@ -278,6 +328,9 @@ JSON: `{ "tableID": "..." }` with columns:
 1. `closing_quantity` (number)
 1. `closing_value` (number) [**negative** = Debit / **positive** = Credit]
 
+**Sample Prompt**
+Analyze stock summary for FY 2025-26 in tally and help me identify my top 10 selling items value-wise
+
 ### ledger-balance
 Returns ledger closing balance as on date.
 
@@ -291,6 +344,9 @@ Returns ledger closing balance as on date.
 **Output**
 JSON: `{ "amount": number }` where negative = Debit and positive = Credit.
 
+**Sample Prompt**
+What is closing balance of ledger Amazon as on 31 mar 2026 in tally
+
 ### stock-item-balance
 Returns stock item closing quantity as on date.
 
@@ -303,6 +359,9 @@ Returns stock item closing quantity as on date.
 
 **Output**
 JSON: `{ "quantity": number, "unit_of_measurement": string }` when found.
+
+**Sample Prompt**
+How many units of Drift Runner Men Black shoes are in stock as on today in my tally
 
 ### bills-outstanding
 Fetches receivable/payable bill-wise outstanding as on date.
@@ -321,6 +380,9 @@ JSON: `{ "tableID": "..." }` with columns:
 1. `outstanding_amount`
 1. `party_name`
 1. `overdue_days`
+
+**Sample Prompt**
+Analyze customer outstanding as on 31 Dec 2026 and create a pie chart of it from tally
 
 ### ledger-account
 Fetches ledger account statement for period.
@@ -344,6 +406,9 @@ JSON: `{ "tableID": "..." }` with columns:
 1. `amount` (number) [**negative** = Debit / **positive** = Credit]
 1. `narration`
 
+**Sample Prompt**
+Analyze Amazon ledger for FY 2025-26 and create a column chart of monthly sales from tally
+
 ### stock-item-account
 Fetches stock item account statement for period.
 
@@ -366,6 +431,9 @@ JSON: `{ "tableID": "..." }` with columns:
 1. `narration`
 1. `tracking_number`
 1. `voucher_category`
+
+**Sample Prompt**
+Analyze item ledger for Drift Runner Men Black and identify variance in sales price in tally
 
 ### ledger-create-update
 Creates or updates one or more ledger.
@@ -394,6 +462,9 @@ Master ledger object accepts following
 **Output**
 JSON result returned by import operation (success/failure details).
 
+**Sample Prompt**
+Create a ledger for the customer Amazon with address ... and GST number ... in tally
+
 ### delete-master
 Delete one (or more) masters from Tally
 
@@ -406,6 +477,160 @@ Delete one (or more) masters from Tally
 
 **Output**
 JSON result returned by delete operation (count of deleted, skipped, etc).
+
+**Sample Prompt**
+Delete ledger Amazon from my tally
+
+### voucher-journal
+Creates one (or more) Journal vouchers in Tally.
+
+**Input**
+|Argument|Description|
+|--|--|
+|targetCompany (optional)|Company name (defaults to active company)|
+|vouchers|Array of journal voucher objects to create|
+
+Voucher object accepts following
+
+|Property|Description|
+|--|--|
+|isoptional|(optional) Set to `true` to create Optional voucher|
+|date|Voucher date in YYYY-MM-DD|
+|voucherType|(optional) Voucher type (defaults to `Journal` and must belong to Journal parent)|
+|voucherNumber|(optional) Voucher number|
+|narration|(optional) Narration text|
+|accountingEntry|Array of accounting lines (minimum 2 lines and sum of amount must be zero)|
+
+Accounting entry object accepts following
+
+|Property|Description|
+|--|--|
+|ledgerName|Ledger name|
+|amount|Amount for the line (**positive** = Credit / **negative** = Debit)|
+
+**Output**
+JSON result returned by import operation (success/failure details).
+
+**Sample Prompt**
+Book depreciation on Furniture of 30500 on 31 mar 2022 in tally
+
+### voucher-receipt
+Creates one or more Receipt vouchers in Tally.
+
+**Input**
+|Argument|Description|
+|--|--|
+|targetCompany (optional)|Company name (defaults to active company)|
+|vouchers|Array of receipt voucher objects to create|
+
+Receipt voucher object accepts following:
+
+|Property|Description|
+|--|--|
+|isoptional (optional)|Set to `true` to create an Optional voucher. It must be manually made regular in Tally to affect the books of accounts.|
+|date|Voucher date in YYYY-MM-DD|
+|voucherType|Receipt voucher type; must belong to the Receipt parent|
+|voucherNumber (optional)|Voucher number|
+|narration (optional)|Narration text|
+|ledgerCashBank|Ledger under `Cash-in-Hand`, `Bank Accounts`, `Bank OD A/c`, or `Bank OCC A/c`|
+|receiptAmount|Cash/bank entry amount; must be negative (debit)|
+|bankAllocations|Array of bank allocation objects; the allocation amounts must sum to `receiptAmount`|
+|accountingEntry|Array of other ledger entries (at least one); amounts must balance with `receiptAmount` so the voucher total is zero|
+
+Bank allocation object accepts following:
+
+|Property|Description|
+|--|--|
+|instrumentDate (optional)|Instrument date in YYYY-MM-DD; defaults to the voucher date|
+|transactionType|One of `ATM`, `Card`, `Cash`, `Cheque/DD`, `ECS`, `e-Fund Transfer`, `Electronic Cheque`, `Electronic DD/PO`, `UPI`, `Others`|
+|virtualPaymentAddress (optional)|Virtual payment address for UPI transactions|
+|instrumentNumber (optional)|Instrument/reference number, such as a cheque number or UTR|
+|bankName (optional)|Bank name|
+|amount|Allocation amount; positive is credit and negative is debit|
+
+Accounting entry object accepts following:
+
+|Property|Description|
+|--|--|
+|ledgerName|Ledger name|
+|amount|Amount for the ledger; positive is credit and negative is debit. The other ledger entries are usually credits.|
+
+**Output**
+JSON result returned by import operation (success/failure details).
+
+**Sample Prompt**
+Book a receipt of 15000 from Amazon in HDFC Bank with Cheque number 156207 on 15-Nov-2021 in tally
+
+### voucher-payment
+Creates one or more Payment vouchers in Tally.
+
+**Input**
+|Argument|Description|
+|--|--|
+|targetCompany (optional)|Company name (defaults to active company)|
+|vouchers|Array of payment voucher objects to create|
+
+Payment voucher object accepts following:
+
+|Property|Description|
+|--|--|
+|isoptional (optional)|Set to `true` to create an Optional voucher. It must be manually made regular in Tally to affect the books of accounts.|
+|date|Voucher date in YYYY-MM-DD|
+|voucherType|Payment voucher type; must belong to the Payment parent|
+|voucherNumber (optional)|Voucher number|
+|narration (optional)|Narration text|
+|ledgerCashBank|Ledger under `Cash-in-Hand`, `Bank Accounts`, `Bank OD A/c`, or `Bank OCC A/c`|
+|paymentAmount|Cash/bank entry amount; must be positive (credit)|
+|bankAllocations|Array of bank allocation objects; the allocation amounts must sum to `paymentAmount`|
+|accountingEntry|Array of other ledger entries (at least one); amounts must balance with `paymentAmount` so the voucher total is zero|
+
+Bank allocation object accepts the same properties and transaction types documented under [voucher-receipt](#voucher-receipt).
+
+Accounting entry object accepts following:
+
+|Property|Description|
+|--|--|
+|ledgerName|Ledger name|
+|amount|Amount for the ledger; positive is credit and negative is debit. The other ledger entries are usually debits.|
+
+**Output**
+JSON result returned by import operation (success/failure details).
+
+**Sample Prompt**
+Book a cash payment of 15000 to Amazon on 1 dec 2021 in tally
+
+### voucher-contra
+Creates one or more Contra vouchers in Tally for transferring funds between cash and bank accounts.
+
+**Input**
+|Argument|Description|
+|--|--|
+|targetCompany (optional)|Company name (defaults to active company)|
+|vouchers|Array of contra voucher objects to create|
+
+Contra voucher object accepts following:
+
+|Property|Description|
+|--|--|
+|isoptional (optional)|Set to `true` to create an Optional voucher. It must be manually made regular in Tally to affect the books of accounts.|
+|date|Voucher date in YYYY-MM-DD|
+|voucherType (optional)|Contra voucher type; must belong to the Contra parent (defaults to `Journal`)|
+|voucherNumber (optional)|Voucher number|
+|narration (optional)|Narration text|
+|accountingEntry|Exactly two cash/bank ledger entries: credit entry first, then debit entry. Amounts must sum to zero.|
+
+Accounting entry object accepts following:
+
+|Property|Description|
+|--|--|
+|ledgerName|Cash/bank ledger name; must be under `Cash-in-Hand`, `Bank Accounts`, `Bank OD A/c`, or `Bank OCC A/c`|
+|amount|Amount for the ledger; positive is credit and negative is debit|
+
+**Output**
+JSON result returned by import operation (success/failure details).
+
+**Sample Prompt**
+Book a cash withdrawl of 5000 from HDF bank on 15-dec-2021 in tally
 
 ### set-company
 Sets active company context in Tally Prime.
@@ -430,8 +655,15 @@ Sets active reporting period context in Tally Prime.
 **Output**
 JSON string: `"OK"` on success.
 
-## Contact
-Project developed & maintained by: **Dhananjay Gokhale**
+## Environment Variables
 
-Email: **info@excelkida.com** <br>
-Whatsapp: **(+91) 90284-63366**
+End-users are free to hard-code few settings which needs to be applied
+
+|Variable|Description|
+|--|--|
+|TALLY_PORT|Port Number of XML Server of Tally (*optional*, default is **9000**)|
+|TALLY_HOST|Host name or IP where XML Server is running (*optional*, default is **localhost**)|
+|BLOCK_WRITE|Controls if MCP completely block access of write functionality. Setting this flag to value **1** will completely hide write functionality tools from the tool list. [ **0 = Allow , 1 = Block** ] (optional, default is **1** i.e. blocked). For Claude Desktop, set it in the env section of the connector configuration|
+|PORT|Tally MCP Server port number. Applicable only if Tally Prime MCP Server is deployed as Remote MCP server (*optional*, default is **3000**). Not applicable for Claude Desktop|
+|MCP_DOMAIN|Domain name of Tally MCP Server website (*optional*, default is https://localhost:9000). Not applicable for Claude Desktop|
+|PASSWORD|Password for the OAuth Login front-end page to authenticate genuine user (kindly set this to some complex password default is **password**). Not applicable for Claude Desktop|

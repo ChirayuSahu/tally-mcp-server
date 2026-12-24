@@ -1,5 +1,85 @@
 # Release History
 
+### Version: v7.16 [24-Dec-2026]
+
+Fixed:
+* Address field captured by tool *ledger-create-update* was not implemented in Tally XML request due to which it was getting ommited, now included
+* Fields were not getting fetched due to incorrect placement of FETCH XML tag in Tally XML request as pointed out in [#65](https://github.com/dhananjay1405/tally-mcp-server/issues/65)
+* Fields with datatype **quantity** Tail Units were not being handled correctly
+* Autocomplete (or Auto Suggest) of State for respective countries JSON object had a small inconsistency due to which LLM was doing extra work of streamlining it
+* Part Number field was incorrect capturing Base Units as pointed on in [#65](https://github.com/dhananjay1405/tally-mcp-server/issues/65)
+
+Added:
+* Field **Description** and **Notes** added to the collection definition of **Ledger** and **StockItem** for deeper analysis requirements
+
+### Version: v7.15 [15-Dec-2026]
+
+Fixed:
+* Tool **query-collection** was accepting zero fields creating unexpected behaviour
+
+Added:
+* Definition of fields for quering collection **Voucher** by the tool **query-collection** which can enable extraction of voucher level GSTN, Place of Supply, etc
+* Documenation for setup of Remote MCP Server on Windows Server OS using IIS
+
+### Version: v7.14 [29-Nov-2026]
+
+Fixed:
+* Tools **voucher-receipt**, **voucher-payment**, and **voucher-contra** was not handling instrument date field leading to error while generating voucher XML, now corrected by handling of date conversion [#49](https://github.com/dhananjay1405/tally-mcp-server/issues/49)
+* When acting as remote MCP server, session was getting expired after 1 hour triggering authorization, which is now handled using refresh token implementation of oAuth specification [#48](https://github.com/dhananjay1405/tally-mcp-server/issues/48)
+
+### Version: v7.13 [24-Nov-2026]
+
+Added:
+* Tools **voucher-receipt**, **voucher-payment**, and **voucher-contra** to create Receipt, Payment, and Contra vouchers in Tally Prime, including bank allocation details where applicable.
+
+### Version: v7.12 [25-Oct-2026]
+
+Fixed:
+* Special characters `&`, `<` and `>` in ledger and stock item names were not escaped for the *ledger-account* and *stock-item-account* tools, which broke the Tally XML request. These characters are now escaped, including filters and opening balances.
+* *query-collection* was not handling the same special characters in field expressions (for example `Reserves & Surplus`), which broke the collection request. Expressions are now escaped so the request is valid XML.
+
+### Version: v7.11 [24-Oct-2026]
+
+Fixed:
+* Fixed double quote escaping in ledger and stock item names for the *ledger-account* and *stock-item-account* tools, including filters and opening balances.
+
+### Version: v7.10 [23-Oct-2026]
+Fixed:
+* Some tools were returing blank output due to TDL expression breaking, now resolved
+
+### Version: v7.9 [18-Oct-2026]
+
+Fixed:
+* Special character like double quotes was not being handled correctly in filter expression leading of crashing of tally.exe process as reported in bug [#37](https://github.com/dhananjay1405/tally-mcp-server/issues/37). Proper escaping now put into the place
+
+### Version: v7.8 [11-Oct-2026]
+
+Added:
+* Documentation for the support of ChatGPT Desktop connectivity with Tally MCP Server locally
+
+Fixed:
+* Costing Method property was included twice in collection due to which Tally process was crashing [#35](https://github.com/dhananjay1405/tally-mcp-server/issues/35)
+
+### Version: v7.7 [01-Oct-2026]
+
+Added:
+* Tool *voucher-journal* introduced to create Journal vouchers directly in Tally Prime
+
+### Version: v7.6 [04-Sep-2026]
+Fixed:
+* Tool *ledger-account* with instance where the target ledger being queried is used multiple times in a single voucher was not being aggregated leading to incorret data being returned as reporting in [#28](https://github.com/dhananjay1405/tally-mcp-server/issues/28) is now fixed
+
+### Version: v7.5 [10-Aug-2026]
+
+Added:
+* Add many fields into collection definition to make query-collection even more robust
+* Introduced feature of blocking access to Write functionality tool as discussed in [#26](https://github.com/dhananjay1405/tally-mcp-server/issues/26) by introduction of environment variable BLOCK_WRITE
+* MCP was unable to connect to tally running of PC other than local, as localhost was hard-coded in Tally Host setting. Based on suggestion for improvement in [#25](https://github.com/dhananjay1405/tally-mcp-server/issues/25) environment variable TALLY_HOST was introduced to allow setting of IP address to connect Tally running on different computer
+
+Fixed:
+* House-keeping task like upgrading of depedencies (node packages)
+* Improvement in the documentation
+
 ### Version: v7.4 [03-Jul-2026]
 
 Added:

@@ -1,12 +1,16 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import dotenv from 'dotenv';
-import { deleteMasters, fetchReport, importMasters, invokeTallyAction, queryCollection, renameObjectArrayProperties } from './tally.mjs';
+import * as m from './models.mjs';
+import { escapeDoubleQuotesTDL, deleteMasters, fetchReport, importMastersTransactions, invokeTallyAction, queryCollection, renameObjectArrayProperties, validateGSTINChecksum, validateVoucherTypeParent, validateLedgers, validateVoucherDebitCreditBalancing, stripExtraDecimalVoucherAmount } from './tally.mjs';
 import { cacheTable, executeSQL } from './database.mjs';
 import { lstCollectionFields, lstOptionCountryState } from './definition.mjs';
 import { utility } from './utility.mjs';
 
 dotenv.config({ override: true, quiet: true });
+
+// write tools are hidden unless explicitly enabled with BLOCK_WRITE=0
+const isWriteBlocked = process.env.BLOCK_WRITE !== '0';
 
 const lstCollections = lstCollectionFields.map((item) => item.collection);
 
@@ -14,7 +18,7 @@ export async function registerMcpServer(): Promise<McpServer> {
   const mcpServer = new McpServer({
     name: 'Tally Prime MCP Server',
     title: 'Tally Prime',
-    version: '7.0.0'
+    version: '7.16.0'
   });
 
 
@@ -174,15 +178,25 @@ export async function registerMcpServer(): Promise<McpServer> {
         const requestedFields = args.fields.map((field) => field.trim());
         const targetCollectionFields = lstCollectionFields.filter(p => p.collection == args.collection).map(p => p.fields)[0];
 
+        // deny request if no field requested
+        if (requestedFields.length === 0) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: `No fields requested for collection '${collection}'. Use metadata-fields tool to get valid field names.` }]
+          };
+        }
+
         // Validate that every requested field exists in the collection definition
         const validFieldNames = targetCollectionFields.map(f => f.name);
         const invalidFields = requestedFields.filter(f => !validFieldNames.includes(f));
         if (invalidFields.length > 0) {
           return {
             isError: true,
-            content: [{ type: 'text', text: `The following fields do not exist in collection '${collection}': ${invalidFields.join(', ')}. Use metadata-fields resource to get valid field names.` }]
+            content: [{ type: 'text', text: `The following fields do not exist in collection '${collection}': ${invalidFields.join(', ')}. Use metadata-fields tool to get valid field names.` }]
           };
         }
+
+
 
         const requestedFieldsMetadata = targetCollectionFields.filter(p => requestedFields.includes(p.name));
 
@@ -318,7 +332,7 @@ export async function registerMcpServer(): Promise<McpServer> {
       try {
         let lstFilters = new Map<string, string>();
         if (args.group_name) {
-          lstFilters.set('Specific_Group', `$$IsEqual:$Parent:"${args.group_name}"`);
+          lstFilters.set('Specific_Group', `$$IsEqual:$Parent:${escapeDoubleQuotesTDL(args.group_name)}`);
         }
         let result = await queryCollection('Ledger', ['Name', 'Parent', 'OpeningBalance', 'DebitTotals', 'CreditTotals', 'ClosingBalance'], lstFilters, args.targetCompany, new Date(args.fromDate), new Date(args.toDate));
         result = renameObjectArrayProperties(result, new Map<string, string>([['Name', 'ledger_name'], ['Parent', 'group_name'], ['OpeningBalance', 'opening_balance'], ['DebitTotals', 'net_debit'], ['CreditTotals', 'net_credit'], ['ClosingBalance', 'closing_balance']]));
@@ -463,7 +477,7 @@ export async function registerMcpServer(): Promise<McpServer> {
       try {
         let lstFilters = new Map<string, string>();
         if (args.stockGroup) {
-          lstFilters.set('Specific_StockGroup', `$$IsEqual:$Parent:"${args.stockGroup.replace(/"/g, '""')}"`);
+          lstFilters.set('Specific_StockGroup', `$$IsEqual:$Parent:${escapeDoubleQuotesTDL(args.stockGroup)}`);
         }
         let result = await queryCollection('StockItem', ['Name', 'Parent', 'OpeningBalance', 'OpeningValue', 'InwardQuantity', 'InwardValue', 'OutwardQuantity', 'OutwardValue', 'ClosingBalance', 'ClosingValue', 'AffectsGrossProfit', 'SortPosition'], lstFilters, args.targetCompany, new Date(args.fromDate), new Date(args.toDate));
         result = renameObjectArrayProperties(result, new Map<string, string>([['Name', 'stock_item_name'], ['Parent', 'stock_group_name'], ['OpeningBalance', 'opening_quantity'], ['OpeningValue', 'opening_value'], ['InwardQuantity', 'inward_quantity'], ['InwardValue', 'inward_value'], ['OutwardQuantity', 'outward_quantity'], ['OutwardValue', 'outward_value'], ['ClosingBalance', 'closing_quantity'], ['ClosingValue', 'closing_value']]));
@@ -497,7 +511,7 @@ export async function registerMcpServer(): Promise<McpServer> {
     },
     async (args) => {
       try {
-        let lstFilters = new Map<string, string>([['Exact_Ledger', `$$IsEqual:$Name:"${args.ledgerName.replace(/"/g, '""')}"`]]);
+        let lstFilters = new Map<string, string>([['Exact_Ledger', `$$IsEqual:$Name:${escapeDoubleQuotesTDL(args.ledgerName)}`]]);
         let result = await queryCollection('Ledger', ['ClosingBalance'], lstFilters, args.targetCompany, undefined, new Date(args.toDate));
         if (result.length > 0) {
           return { content: [{ type: 'text', text: JSON.stringify({ amount: result[0].ClosingBalance }) }] };
@@ -531,7 +545,7 @@ export async function registerMcpServer(): Promise<McpServer> {
     },
     async (args) => {
       try {
-        let lstFilters = new Map<string, string>([['Exact_StockItem', `$$IsEqual:$Name:"${args.itemName.replace(/"/g, '""')}"`]]);
+        let lstFilters = new Map<string, string>([['Exact_StockItem', `$$IsEqual:$Name:${escapeDoubleQuotesTDL(args.itemName)}`]]);
         let result = await queryCollection('StockItem', ['ClosingBalance', 'Unit'], lstFilters, args.targetCompany, undefined, new Date(args.toDate));
         return {
           content: [{ type: 'text', text: JSON.stringify(result.length ? { quantity: result[0].ClosingBalance, unit_of_measurement: result[0].Unit } : '') }]
@@ -604,7 +618,7 @@ export async function registerMcpServer(): Promise<McpServer> {
       }
 
       // verify if ledger exists before making report call to avoid unnecessary processing and load on Tally
-      let lstLedger = await queryCollection('Ledger', ['Name'], new Map<string, string>([['Exact_Ledger', `$$IsEqual:$Name:"${args.ledgerName.replace(/"/g, '""')}"`]]), args.targetCompany);
+      let lstLedger = await queryCollection('Ledger', ['Name'], new Map<string, string>([['Exact_Ledger', `$$IsEqual:$Name:${escapeDoubleQuotesTDL(args.ledgerName)}`]]), args.targetCompany);
       if (lstLedger.length === 0) {
         return {
           isError: true,
@@ -658,7 +672,7 @@ export async function registerMcpServer(): Promise<McpServer> {
       }
 
       // verify if stock item exists before making report call to avoid unnecessary processing and load on Tally
-      let lstStockItem = await queryCollection('StockItem', ['Name'], new Map<string, string>([['Exact_StockItem', `$$IsEqual:$Name:"${args.itemName.replace(/"/g, '""')}"`]]), args.targetCompany);
+      let lstStockItem = await queryCollection('StockItem', ['Name'], new Map<string, string>([['Exact_StockItem', `$$IsEqual:$Name:${escapeDoubleQuotesTDL(args.itemName)}`]]), args.targetCompany);
       if (lstStockItem.length === 0) {
         return {
           isError: true,
@@ -690,169 +704,6 @@ export async function registerMcpServer(): Promise<McpServer> {
     }
   );
 
-  /*
-  mcpServer.registerTool(
-    'ledger-create-update',
-    {
-      title: 'Create or Update Ledger',
-      description: `create or update ledger master data in Tally Prime, returns success count of created and / or altered records`,
-      inputSchema: {
-        targetCompany: z.string().optional().describe('optional company name. leave it blank or skip this to choose for default company. validate it using list-master tool with collection as company if specified'),
-        masters: z.array(z.object({
-          name: z.string().describe('ledger name or updated ledger name for modify / update'),
-          _name: z.string().optional().describe('old ledger name to modify / update, validate if ledger exists using list-master tool with collection as ledger'),
-          parent: z.string().optional().describe('group name for the ledger, validate if group exists using list-master tool with collection as group'),
-          openingBalance: z.number().optional().describe('optional opening balance for the ledger debit is negative and credit is positive'),
-          isBillWise: z.boolean().optional().describe('optional billwise or bill by bill tracking is enabled for the ledger, default is false, set it undefined to keep it unchanged'),
-          billCreditPeriod: z.number().optional().describe('optional bill credit period in number of days, applicable only if isBillWise is true, set it undefined to keep it unchanged'),
-          mailingDetails: z.object({
-            name: z.string().optional().describe('business name for mailing details, set it undefined to keep it unchanged, set it blank to reset it to Not Applicable'),
-            country: z.string().describe('country for mailing details, validate it using query-option-values tool with input optionName as country-state, set it blank to reset it to Not Applicable'),
-            state: z.string().describe('state for mailing details, validate it using query-option-values tool with input optionName as country-state, set it blank to reset it to Not Applicable'),
-            address: z.string().optional().describe('address for mailing details, set it blank to reset it'),
-            pincode: z.string().regex(/^\d{6}$/).optional().describe('pincode for mailing details 6 digit number, set it blank to reset it, set it undefined to keep it unchanged'),
-          }).optional().describe('optional mailing details for the ledger'),
-          gstRegistrationDetails: z.object({
-            gstin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('GSTIN or GST number'),
-            registrationType: z.enum(['Composition', 'Regular', 'Unregistered/Consumer', 'Government entity / TDS', 'Regular - SEZ', 'Regular-Deemed Exporter', 'Regular-Exports (EOU)', 'e-Commerce Operator', 'Input Service Distributor', 'Embassy/UN Body', 'Non-Resident Taxpayer']).optional().describe('GST registration type'),
-            placeOfSupply: z.string().optional().describe('place of supply for GST, validate it using query-option-values tool with input optionName as country-state with value of state property, set it blank to reset it to Not Applicable, set it undefined to keep it unchanged'),
-          }).optional().describe('optional GST registration details for the ledger, applicable only if country in mailing details is India'),
-        })).describe('array of master data objects to create or update'),
-      },
-      annotations: {
-        readOnlyHint: false,
-        openWorldHint: false,
-        destructiveHint: true,
-        idempotentHint: true
-      }
-    },
-    async (args) => {
-      try {
-        if (Array.isArray(args.masters) && args.masters.length > 0) {
-          let objMasterInput: Map<string, any> = new Map();
-          let lstObjMasters: any[] = [];
-
-          // assign books begin from date by calling queryCollection
-          let booksBeginFrom = new Date();
-          const resultBooksBeginFrom = await queryCollection('Company', ['Name', 'BooksFrom', 'IsActiveCompany'], new Map<string, string>());
-
-          if (resultBooksBeginFrom.length === 0) {
-            return {
-              isError: true,
-              content: [{ type: 'text', text: 'No company found to determine books begin from date' }]
-            }
-          }
-
-          if (!args.targetCompany) { //choose Active company
-            booksBeginFrom = resultBooksBeginFrom.filter((item) => item.IsActiveCompany)[0].BooksFrom;
-          } else { //choose specified target company
-            booksBeginFrom = resultBooksBeginFrom.filter((item) => item.Name === args.targetCompany)[0].BooksFrom;
-          }
-
-          args.masters.forEach((master) => {
-            let objLedger: any = {};
-            if (master._name) objLedger._name = master._name;
-            if (master.name) objLedger.name = master.name;
-            if (master.parent) objLedger.parent = master.parent;
-            if (master.openingBalance !== undefined) objLedger.openingBalance = master.openingBalance;
-            if (master.mailingDetails) {
-              objLedger.mailingDetails = master.mailingDetails;
-              objLedger.mailingDetails.applicableFrom = booksBeginFrom;
-            }
-            if (master.gstRegistrationDetails) {
-              objLedger.gstRegistrationDetails = master.gstRegistrationDetails;
-              objLedger.gstRegistrationDetails.applicableFrom = booksBeginFrom;
-            }
-            if (master.isBillWise !== undefined) {
-              objLedger.isBillWise = master.isBillWise;
-            }
-            if (master.isBillWise === true && master.billCreditPeriod !== undefined && typeof master.billCreditPeriod === 'number') {
-              let creditDays = Math.trunc(master.billCreditPeriod);
-              objLedger.billCreditPeriod = creditDays;
-            }
-            lstObjMasters.push(objLedger);
-          });
-
-          objMasterInput.set('masters', lstObjMasters);
-
-          if (args.targetCompany) {
-            objMasterInput.set('targetCompany', args.targetCompany);
-          }
-
-          let result = await importMasters('master-ledger', objMasterInput);
-
-          return {
-            content: [{ type: 'text', text: JSON.stringify(result) }]
-          }
-        } else {
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'masters array is required with at least one master object to create or update' }]
-          }
-        }
-      } catch (err) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: JSON.stringify(err) }]
-        };
-      }
-
-    }
-  );
-
-  mcpServer.registerTool(
-    'delete-master',
-    {
-      title: 'Delete Master',
-      description: `deletes a master object from selected collection in Tally Prime and returns success count of deleted records`,
-      inputSchema: {
-        targetCompany: z.string().optional().describe('optional company name. leave it blank or skip this to choose for default company. validate it using list-master tool with collection as company if specified'),
-        collection: z.enum(lstCollections).describe('target collection for deletion, validate collection and object name using list-master tool where applicable'),
-        name: z.array(z.string()).describe('list of name of that specific master object from that collection to delete, validate it using list-master tool with collection as the target collection before calling this tool')
-      },
-      annotations: {
-        readOnlyHint: false,
-        openWorldHint: false,
-        destructiveHint: true,
-        idempotentHint: true
-      }
-    },
-    async (args) => {
-      try {
-        const targetCollection = args.collection.trim();
-
-        // validate if name exists for the specified collection before making delete call to avoid unnecessary processing and load on Tally
-        let lstNames = await queryCollection(targetCollection, ['Name'], new Map<string, string>(), args.targetCompany);
-
-        // iterate through args.name and check if each name exists in lstNames, if any name is not found then return error with list of names not found, if all names are found then proceed with delete operation
-        let lstNamesNotFound: string[] = [];
-        args.name.forEach((name) => {
-          if (!lstNames.some((item) => item.Name === name)) {
-            lstNamesNotFound.push(name);
-          }
-        });
-
-        if (lstNamesNotFound.length > 0) {
-          return {
-            isError: true,
-            content: [{ type: 'text', text: `No master object found with the given name(s) in the ${targetCollection} collection: ${lstNamesNotFound.join(', ')}. Kindly validate it using list-master tool` }]
-          };
-        }
-
-        const result = await deleteMasters(targetCollection, args.name, args.targetCompany);
-
-        return {
-          content: [{ type: 'text', text: JSON.stringify(result) }]
-        };
-      } catch (err) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: JSON.stringify(err) }]
-        };
-      }
-    }
-  );
-  */
   mcpServer.registerTool(
     'set-company',
     {
@@ -879,8 +730,6 @@ export async function registerMcpServer(): Promise<McpServer> {
 
     }
   );
-
-
 
   mcpServer.registerTool(
     'set-period',
@@ -910,6 +759,724 @@ export async function registerMcpServer(): Promise<McpServer> {
       }
     }
   );
+
+  if (!isWriteBlocked) {
+
+    mcpServer.registerTool(
+      'ledger-create-update',
+      {
+        title: 'Create or Update Ledger',
+        description: `create or update ledger master data in Tally Prime, returns success count of created and / or altered records`,
+        inputSchema: {
+          targetCompany: z.string().optional().describe('optional company name. leave it blank or skip this to choose for default company. validate it using list-master tool with collection as company if specified'),
+          masters: z.array(z.object({
+            name: z.string().describe('ledger name or updated ledger name for modify / update'),
+            _name: z.string().optional().describe('old ledger name to modify / update, validate if ledger exists using list-master tool with collection as ledger'),
+            parent: z.string().optional().describe('group name for the ledger, validate if group exists using list-master tool with collection as group'),
+            openingBalance: z.number().optional().describe('optional opening balance for the ledger debit is negative and credit is positive'),
+            isBillWise: z.boolean().optional().describe('optional billwise or bill by bill tracking is enabled for the ledger, default is false, set it undefined to keep it unchanged'),
+            billCreditPeriod: z.number().optional().describe('optional bill credit period in number of days, applicable only if isBillWise is true, set it undefined to keep it unchanged'),
+            mailingDetails: z.object({
+              name: z.string().optional().describe('business name for mailing details, set it undefined to keep it unchanged, set it blank to reset it to Not Applicable'),
+              country: z.string().describe('country for mailing details, validate it using query-option-values tool with input optionName as country-state, set it blank to reset it to Not Applicable'),
+              state: z.string().describe('state for mailing details, validate it using query-option-values tool with input optionName as country-state, set it blank to reset it to Not Applicable'),
+              address: z.string().optional().describe('address for mailing details, set it blank to reset it'),
+              pincode: z.string().regex(/^\d{6}$/).optional().describe('pincode for mailing details 6 digit number, set it blank to reset it, set it undefined to keep it unchanged'),
+            }).optional().describe('optional mailing details for the ledger'),
+            gstRegistrationDetails: z.object({
+              gstin: z.string().regex(/^(0[1-9]|[123][0-9]|97|99)[A-Z]{3}[PCHFATBLJG][A-Z][0-9]{4}[A-Z][1-9]Z[0-9A-Z]$/).optional().describe('GSTIN or GST number'),
+              registrationType: z.enum(['Composition', 'Regular', 'Unregistered/Consumer', 'Government entity / TDS', 'Regular - SEZ', 'Regular-Deemed Exporter', 'Regular-Exports (EOU)', 'e-Commerce Operator', 'Input Service Distributor', 'Embassy/UN Body', 'Non-Resident Taxpayer']).optional().describe('GST registration type'),
+              placeOfSupply: z.string().optional().describe('place of supply for GST, validate it using query-option-values tool with input optionName as country-state with value of state property, set it blank to reset it to Not Applicable, set it undefined to keep it unchanged'),
+            }).optional().describe('optional GST registration details for the ledger, applicable only if country in mailing details is India'),
+          })).describe('array of master data objects to create or update'),
+        },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+          idempotentHint: true
+        }
+      },
+      async (args) => {
+        try {
+          if (Array.isArray(args.masters) && args.masters.length > 0) {
+            let objMasterInput: Map<string, any> = new Map();
+            let lstObjMasters: any[] = [];
+
+            // assign books begin from date by calling queryCollection
+            let booksBeginFrom = new Date();
+            const resultBooksBeginFrom = await queryCollection('Company', ['Name', 'BooksFrom', 'IsActiveCompany'], new Map<string, string>());
+
+            if (resultBooksBeginFrom.length === 0) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: 'No company found to determine books begin from date' }]
+              }
+            }
+
+            if (!args.targetCompany) { //choose Active company
+              booksBeginFrom = resultBooksBeginFrom.filter((item) => item.IsActiveCompany)[0].BooksFrom;
+            } else { //choose specified target company
+              booksBeginFrom = resultBooksBeginFrom.filter((item) => item.Name === args.targetCompany)[0].BooksFrom;
+            }
+
+            for (const master of args.masters) {
+              let objLedger: any = {};
+              if (master._name) objLedger._name = master._name;
+              if (master.name) objLedger.name = master.name;
+              if (master.parent) objLedger.parent = master.parent;
+              if (master.openingBalance !== undefined) objLedger.openingBalance = master.openingBalance;
+              if (master.mailingDetails) {
+                objLedger.mailingDetails = master.mailingDetails;
+                objLedger.mailingDetails.applicableFrom = booksBeginFrom;
+              }
+              if (master.gstRegistrationDetails) {
+                // Mailing details country must be set to India to enable GST details
+                if (!objLedger.mailingDetails || objLedger.mailingDetails.country !== 'India') {
+                  return {
+                    isError: true,
+                    content: [{ type: 'text', text: 'Mailing details country must be set to India to enable GST details' }]
+                  }
+                }
+
+                // validate GSTIN checksum if GSTIN is provided
+                if (master.gstRegistrationDetails.gstin && !validateGSTINChecksum(master.gstRegistrationDetails.gstin)) {
+                  return {
+                    isError: true,
+                    content: [{ type: 'text', text: 'Invalid GST Number' }]
+                  }
+                }
+                objLedger.gstRegistrationDetails = master.gstRegistrationDetails;
+                objLedger.gstRegistrationDetails.applicableFrom = booksBeginFrom;
+
+              }
+              if (master.isBillWise !== undefined) {
+                objLedger.isBillWise = master.isBillWise;
+              }
+              if (master.isBillWise === true && master.billCreditPeriod !== undefined && typeof master.billCreditPeriod === 'number') {
+                let creditDays = Math.trunc(master.billCreditPeriod);
+                objLedger.billCreditPeriod = creditDays;
+              }
+              lstObjMasters.push(objLedger);
+            }
+
+            objMasterInput.set('masters', lstObjMasters);
+
+            if (args.targetCompany) {
+              objMasterInput.set('targetCompany', args.targetCompany);
+            }
+
+            let result = await importMastersTransactions('master-ledger', objMasterInput);
+
+            return {
+              content: [{ type: 'text', text: JSON.stringify(result) }]
+            }
+          } else {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: 'masters array is required with at least one master object to create or update' }]
+            }
+          }
+        } catch (err) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify(err) }]
+          };
+        }
+
+      }
+    );
+
+    mcpServer.registerTool(
+      'delete-master',
+      {
+        title: 'Delete Master',
+        description: `deletes a master object from selected collection in Tally Prime and returns success count of deleted records`,
+        inputSchema: {
+          targetCompany: z.string().optional().describe('optional company name. leave it blank or skip this to choose for default company. validate it using list-master tool with collection as company if specified'),
+          collection: z.enum(lstCollections).describe('target collection for deletion, validate collection and object name using list-master tool where applicable'),
+          name: z.array(z.string()).describe('list of name of that specific master object from that collection to delete, validate it using list-master tool with collection as the target collection before calling this tool')
+        },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+          idempotentHint: true
+        }
+      },
+      async (args) => {
+        try {
+          const targetCollection = args.collection.trim();
+
+          // validate if name exists for the specified collection before making delete call to avoid unnecessary processing and load on Tally
+          let lstNames = await queryCollection(targetCollection, ['Name'], new Map<string, string>(), args.targetCompany);
+
+          // iterate through args.name and check if each name exists in lstNames, if any name is not found then return error with list of names not found, if all names are found then proceed with delete operation
+          let lstNamesNotFound: string[] = [];
+          args.name.forEach((name) => {
+            if (!lstNames.some((item) => item.Name === name)) {
+              lstNamesNotFound.push(name);
+            }
+          });
+
+          if (lstNamesNotFound.length > 0) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: `No master object found with the given name(s) in the ${targetCollection} collection: ${lstNamesNotFound.join(', ')}. Kindly validate it using list-master tool` }]
+            };
+          }
+
+          const result = await deleteMasters(targetCollection, args.name, args.targetCompany);
+
+          return {
+            content: [{ type: 'text', text: JSON.stringify(result) }]
+          };
+        } catch (err) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify(err) }]
+          };
+        }
+      }
+    );
+
+    mcpServer.registerTool(
+      'voucher-journal',
+      {
+        title: 'Journal Voucher',
+        description: `creates a journal voucher in Tally Prime`,
+        inputSchema: {
+          targetCompany: z.string().optional().describe('optional company name. leave it blank or skip this to choose for default company. validate it using list-master tool with collection as company if specified'),
+          vouchers: z.array(z.object({
+            isoptional: z.boolean().optional().default(false).describe('indicates if the voucher is optional, to be used when user wants to be on safe side, if this option is set to true then notify user that they need to manually make it regular to effect the books of accounts'),
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('voucher date'),
+            voucherType: z.string().optional().default('Journal').describe('voucher type validate using list-master tool with collection as vouchertype'),
+            voucherNumber: z.string().optional().describe('voucher number for the voucher'),
+            narration: z.string().optional().describe('narration for the voucher'),
+            accountingEntry: z.array(z.object({
+              ledgerName: z.string().describe('ledger name validate it using list-master tool with collection as ledger'),
+              amount: z.number().describe('amount for the ledger, positive for credit and negative for debit')
+            })).min(2).describe('accounting entries for the voucher, at least two entries required, sum of amount should be zero')
+          }))
+        },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+          idempotentHint: false
+        }
+      },
+      async (args) => {
+        try {
+
+          let lstTargetVouchers: m.VoucherAccounting[] = args.vouchers;
+
+          // Validate voucher type exists in the system before proceeding by iterating through individual vouchers
+          let lstVoucherTypeNames = lstTargetVouchers.map(v => v.voucherType);
+          let lstInvalidVoucherTypes: string[] = await validateVoucherTypeParent(lstVoucherTypeNames, 'Journal', args.targetCompany);
+          if (lstInvalidVoucherTypes.length > 0) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(`Invalid Voucher Type(s): ${lstInvalidVoucherTypes.join(', ')}`) }]
+            };
+          }
+
+          // check if valid date is entered for each voucher, convert date property to Date object in the vouchers object
+          for (const voucher of lstTargetVouchers) {
+            const voucherDate = typeof voucher.date === 'string' ? utility.Date.parse(voucher.date, 'yyyy-MM-dd') : undefined;
+            if (voucherDate === null || voucherDate === undefined) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`Invalid date for voucher: ${voucher.date}`) }]
+              };
+            }
+            voucher.date = voucherDate;
+          }
+
+          // validate if all the ledger names exist in the system before proceeding by iterating through individual vouchers and accountingEntry lines
+          let lstLedgerNames = args.vouchers.map(v => v.accountingEntry.map(e => e.ledgerName)).flat();
+          let invalidLedgerNames: string[] = await validateLedgers(lstLedgerNames, args.targetCompany);
+          if (invalidLedgerNames.length > 0) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(`Invalid Ledger(s): ${invalidLedgerNames.join(', ')}`) }]
+            };
+          }
+
+          // iterate through each voucher and strip extra decimal places for accounting entry amounts
+          for (const voucher of lstTargetVouchers) {
+            await stripExtraDecimalVoucherAmount(voucher);
+          }
+
+          // validate if the total of accounting entries sum to zero for each voucher
+          for (const voucher of lstTargetVouchers) {
+            const isValid = await validateVoucherDebitCreditBalancing(voucher);
+            if (!isValid) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify('accountingEntry Debit and Credit do not balance, amount must sum to zero') }]
+              };
+            }
+          }
+
+          let objVoucherInput: Map<string, any> = new Map();
+          objVoucherInput.set('vouchers', lstTargetVouchers);
+          if (args.targetCompany) objVoucherInput.set('targetCompany', args.targetCompany);
+          const result = await importMastersTransactions('voucher-journal', objVoucherInput);
+
+          return {
+            content: [{ type: 'text', text: JSON.stringify(result) }]
+          };
+        } catch (err) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify(err) }]
+          };
+        }
+      }
+    );
+
+    mcpServer.registerTool(
+      'voucher-receipt',
+      {
+        title: 'Receipt Voucher',
+        description: `creates receipt voucher(s) in Tally Prime`,
+        inputSchema: {
+          targetCompany: z.string().optional().describe('optional company name. leave it blank or skip this to choose for default company. validate it using list-master tool with collection as company if specified'),
+          vouchers: z.array(z.object({
+            isoptional: z.boolean().optional().default(false).describe('indicates if the voucher is optional, to be used when user wants to be on safe side, if this option is set to true then notify user that they need to manually make it regular to effect the books of accounts'),
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('voucher date'),
+            voucherType: z.string().describe('voucher type validate using list-master tool with collection as vouchertype with parent as Receipt'),
+            voucherNumber: z.string().optional().describe('voucher number for the voucher'),
+            narration: z.string().optional().describe('narration for the voucher'),
+            ledgerCashBank: z.string().describe('ledger under the primary group "Cash-in-Hand", "Bank Accounts", "Bank OD A/c", "Bank OCC A/c" validate it using list-master tool with collection as ledger'),
+            receiptAmount: z.number().describe('receipt amount for the voucher, should always be negative since it is debit'),
+            bankAllocations: z.array(z.object({
+              instrumentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('instrument date, applicable for post dates cheque; defaults to the voucher date if not assigned'),
+              transactionType: z.enum(['ATM', 'Card', 'Cash', 'Cheque/DD', 'ECS', 'e-Fund Transfer', 'Electronic Cheque', 'Electronic DD/PO', 'UPI', 'Others']).describe('transaction type'),
+              virtualPaymentAddress: z.string().optional().describe('virtual payment address required for UPI transaction type'),
+              instrumentNumber: z.string().optional().describe('instrument number, like cheque number or DD number or UTR for NEFT / RTGS or other transaction reference number'),
+              bankName: z.string().describe('bank name').optional(),
+              amount: z.number().describe('amount for the bank allocation, positive for credit and negative for debit')
+            })).describe('bank allocations for the ledger entry. applicable only for the ledger with primary group of parent as Bank Accounts, Cash-in-Hand, Bank OD A/c, Bank OCC A/c'),
+            accountingEntry: z.array(z.object({
+              ledgerName: z.string().describe('ledger name validate it using list-master tool with collection as ledger'),
+              amount: z.number().describe('amount for the ledger, positive for credit and negative for debit, mostly it should be positive since it represents the credit portion of the voucher, except negative for rounding or adjustment or any other things')
+            })).min(1).describe('credit portion of accounting entries for the voucher, other than cash bank entries, for any debit side adjustment or discount kindly use negative amount, total of the amount of accounting entry and receipt amount should be zero')
+          }))
+        },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+          idempotentHint: false
+        }
+      },
+      async (args) => {
+        try {
+
+          let lstTargetVouchers: m.VoucherAccounting[] = args.vouchers;
+
+          // Validate voucher type exists in the system before proceeding by iterating through individual vouchers
+          let lstVoucherTypeNames = lstTargetVouchers.map(v => v.voucherType);
+          let lstInvalidVoucherTypes: string[] = await validateVoucherTypeParent(lstVoucherTypeNames, 'Receipt', args.targetCompany);
+          if (lstInvalidVoucherTypes.length > 0) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(`Invalid Voucher Type(s): ${lstInvalidVoucherTypes.join(', ')}`) }]
+            };
+          }
+
+          // check if valid date is entered for each voucher, convert date property to Date object in the vouchers object
+          for (const voucher of lstTargetVouchers) {
+            const voucherDate = typeof voucher.date === 'string' ? utility.Date.parse(voucher.date, 'yyyy-MM-dd') : undefined;
+            if (voucherDate === null || voucherDate === undefined) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`Invalid date for voucher: ${voucher.date}`) }]
+              };
+            }
+            voucher.date = voucherDate;
+          }
+
+          // obtain list of ledgers under the primary group "Cash-in-Hand", "Bank Accounts", "Bank OD A/c", "Bank OCC A/c" for validation purposes
+          let lstCashBankLedgers = (await queryCollection('Ledger', ['Name'], new Map<string, string>([["fltrIsCashBankLedger", '$$IsEqual:$_PrimaryGroup:"Cash-in-Hand" OR $$IsEqual:$_PrimaryGroup:"Bank Accounts" OR $$IsEqual:$_PrimaryGroup:"Bank OD A/c" OR $$IsEqual:$_PrimaryGroup:"Bank OCC A/c"']]), args.targetCompany)).map(l => l.Name);
+
+          // iterate through each bank allocation (first item of the accounting entry) and validate if amount totals to the parent accounting entry amount, and the ledger should have primary group as Bank Accounts
+          for (const voucher of args.vouchers) {
+
+            // validate if the ledger of the first accounting entry is under the primary group "Cash-in-Hand", "Bank Accounts", "Bank OD A/c", "Bank OCC A/c"
+            if (!lstCashBankLedgers.includes(voucher.ledgerCashBank)) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`cash bank ledger (${voucher.ledgerCashBank}) is not under the primary group "Cash-in-Hand", "Bank Accounts", "Bank OD A/c", "Bank OCC A/c" for voucher: ${voucher.date}`) }]
+              };
+            }
+
+            // validate if receipt is not debit (should be negative)
+            if (voucher.receiptAmount >= 0) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`Receipt amount (${voucher.receiptAmount}) must be negative since it is debit`) }]
+              };
+            }
+
+            // validate if receiptAmount matches the total of bank allocations
+            const totalBankAllocationAmount = voucher.bankAllocations.reduce((sum, allocation) => sum + allocation.amount, 0) || 0;
+
+            if (totalBankAllocationAmount !== voucher.receiptAmount) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`Total bank allocation amount (${totalBankAllocationAmount}) does not match the receipt amount (${voucher.receiptAmount}) for voucher: ${voucher.date}`) }]
+              };
+            }
+          }
+
+          // add receiptAmount, ledgerCashBank, and bankAllocations to each voucher under accountingEntry as first item of the array
+          for (let i = 0; i < lstTargetVouchers.length; i++) {
+            lstTargetVouchers[i].accountingEntry.unshift({
+              ledgerName: args.vouchers[i].ledgerCashBank,
+              amount: args.vouchers[i].receiptAmount,
+              bankAllocations: args.vouchers[i].bankAllocations
+            });
+          }
+
+          // check if valid date is entered for instrumentdate in each voucher and convert it to the date if found
+          for (const voucher of lstTargetVouchers) {
+            // iterate through each allocation under first accounting entry to check instrument date
+            for (const allocation of voucher.accountingEntry[0].bankAllocations || []) {
+              const instrumentDate = typeof allocation.instrumentDate === 'string' ? (utility.Date.parse(allocation.instrumentDate, 'yyyy-MM-dd') || undefined) : undefined;
+              allocation.instrumentDate = instrumentDate;
+            }
+          }
+
+          // validate if all the ledger names exist in the system before proceeding by iterating through individual vouchers and accountingEntry lines
+          let lstLedgerNames = args.vouchers.map(v => v.accountingEntry.map(e => e.ledgerName)).flat();
+          let invalidLedgerNames: string[] = await validateLedgers(lstLedgerNames, args.targetCompany);
+          if (invalidLedgerNames.length > 0) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(`Invalid Ledger(s): ${invalidLedgerNames.join(', ')}`) }]
+            };
+          }
+
+          // iterate through each voucher and strip extra decimal places for accounting entry amounts
+          for (const voucher of lstTargetVouchers) {
+            await stripExtraDecimalVoucherAmount(voucher);
+          }
+
+          // validate if the total of accounting entries sum to zero for each voucher
+          for (const voucher of lstTargetVouchers) {
+            const isValid = await validateVoucherDebitCreditBalancing(voucher);
+            if (!isValid) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify('accountingEntry Debit and Credit do not balance, amount must sum to zero') }]
+              };
+            }
+          }
+
+          let objVoucherInput: Map<string, any> = new Map();
+          objVoucherInput.set('vouchers', lstTargetVouchers);
+          if (args.targetCompany) objVoucherInput.set('targetCompany', args.targetCompany);
+          const result = await importMastersTransactions('voucher-receipt-payment-contra', objVoucherInput);
+
+          return {
+            content: [{ type: 'text', text: JSON.stringify(result) }]
+          };
+        } catch (err) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify(err) }]
+          };
+        }
+      }
+    );
+
+    mcpServer.registerTool(
+      'voucher-payment',
+      {
+        title: 'Payment Voucher',
+        description: `creates payment voucher(s) in Tally Prime`,
+        inputSchema: {
+          targetCompany: z.string().optional().describe('optional company name. leave it blank or skip this to choose for default company. validate it using list-master tool with collection as company if specified'),
+          vouchers: z.array(z.object({
+            isoptional: z.boolean().optional().default(false).describe('indicates if the voucher is optional, to be used when user wants to be on safe side, if this option is set to true then notify user that they need to manually make it regular to effect the books of accounts'),
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('voucher date'),
+            voucherType: z.string().describe('voucher type validate using list-master tool with collection as vouchertype with parent as Payment'),
+            voucherNumber: z.string().optional().describe('voucher number for the voucher'),
+            narration: z.string().optional().describe('narration for the voucher'),
+            ledgerCashBank: z.string().describe('ledger under the primary group "Cash-in-Hand", "Bank Accounts", "Bank OD A/c", "Bank OCC A/c" validate it using list-master tool with collection as ledger'),
+            paymentAmount: z.number().describe('payment amount for the voucher, should always be positive since it is credit'),
+            bankAllocations: z.array(z.object({
+              instrumentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('instrument date, applicable for post dates cheque; defaults to the voucher date if not assigned'),
+              transactionType: z.enum(['ATM', 'Card', 'Cash', 'Cheque/DD', 'ECS', 'e-Fund Transfer', 'Electronic Cheque', 'Electronic DD/PO', 'UPI', 'Others']).describe('transaction type'),
+              virtualPaymentAddress: z.string().optional().describe('virtual payment address required for UPI transaction type'),
+              instrumentNumber: z.string().optional().describe('instrument number, like cheque number or DD number or UTR for NEFT / RTGS or other transaction reference number'),
+              bankName: z.string().describe('bank name').optional(),
+              amount: z.number().describe('amount for the bank allocation, positive for credit and negative for debit')
+            })).describe('bank allocations for the ledger entry. applicable only for the ledger with primary group of parent as Bank Accounts, Cash-in-Hand, Bank OD A/c, Bank OCC A/c'),
+            accountingEntry: z.array(z.object({
+              ledgerName: z.string().describe('ledger name validate it using list-master tool with collection as ledger'),
+              amount: z.number().describe('amount for the ledger, positive for credit and negative for debit, mostly it should be negative since it represents the debit portion of the voucher, except positive for rounding or adjustment or any other things')
+            })).min(1).describe('debit portion of accounting entries for the voucher, other than cash bank entries, for any debit side adjustment or discount kindly use positive amount, total of the amount of accounting entry and receipt amount should be zero')
+          }))
+        },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+          idempotentHint: false
+        }
+      },
+      async (args) => {
+        try {
+
+          let lstTargetVouchers: m.VoucherAccounting[] = args.vouchers;
+
+          // Validate voucher type exists in the system before proceeding by iterating through individual vouchers
+          let lstVoucherTypeNames = lstTargetVouchers.map(v => v.voucherType);
+          let lstInvalidVoucherTypes: string[] = await validateVoucherTypeParent(lstVoucherTypeNames, 'Payment', args.targetCompany);
+          if (lstInvalidVoucherTypes.length > 0) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(`Invalid Voucher Type(s): ${lstInvalidVoucherTypes.join(', ')}`) }]
+            };
+          }
+
+          // check if valid date is entered for each voucher, convert date property to Date object in the vouchers object
+          for (const voucher of lstTargetVouchers) {
+            const voucherDate = typeof voucher.date === 'string' ? utility.Date.parse(voucher.date, 'yyyy-MM-dd') : undefined;
+            if (voucherDate === null || voucherDate === undefined) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`Invalid date for voucher: ${voucher.date}`) }]
+              };
+            }
+            voucher.date = voucherDate;
+          }
+
+          // obtain list of ledgers under the primary group "Cash-in-Hand", "Bank Accounts", "Bank OD A/c", "Bank OCC A/c" for validation purposes
+          let lstCashBankLedgers = (await queryCollection('Ledger', ['Name'], new Map<string, string>([["fltrIsCashBankLedger", '$$IsEqual:$_PrimaryGroup:"Cash-in-Hand" OR $$IsEqual:$_PrimaryGroup:"Bank Accounts" OR $$IsEqual:$_PrimaryGroup:"Bank OD A/c" OR $$IsEqual:$_PrimaryGroup:"Bank OCC A/c"']]), args.targetCompany)).map(l => l.Name);
+
+          // iterate through each bank allocation (first item of the accounting entry) and validate if amount totals to the parent accounting entry amount, and the ledger should have primary group as Bank Accounts
+          for (const voucher of args.vouchers) {
+
+            // validate if the ledger of the first accounting entry is under the primary group "Cash-in-Hand", "Bank Accounts", "Bank OD A/c", "Bank OCC A/c"
+            if (!lstCashBankLedgers.includes(voucher.ledgerCashBank)) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`cash bank ledger (${voucher.ledgerCashBank}) is not under the primary group "Cash-in-Hand", "Bank Accounts", "Bank OD A/c", "Bank OCC A/c" for voucher: ${voucher.date}`) }]
+              };
+            }
+
+            // validate if payment is not credit (should be positive)
+            if (voucher.paymentAmount <= 0) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`Payment amount (${voucher.paymentAmount}) must be positive since it is credit`) }]
+              };
+            }
+
+            // validate if receiptAmount matches the total of bank allocations
+            const totalBankAllocationAmount = voucher.bankAllocations.reduce((sum, allocation) => sum + allocation.amount, 0) || 0;
+
+            if (totalBankAllocationAmount !== voucher.paymentAmount) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`Total bank allocation amount (${totalBankAllocationAmount}) does not match the payment amount (${voucher.paymentAmount}) for voucher: ${voucher.date}`) }]
+              };
+            }
+          }
+
+          // add receiptAmount, ledgerCashBank, and bankAllocations to each voucher under accountingEntry as first item of the array
+          for (let i = 0; i < lstTargetVouchers.length; i++) {
+            lstTargetVouchers[i].accountingEntry.unshift({
+              ledgerName: args.vouchers[i].ledgerCashBank,
+              amount: args.vouchers[i].paymentAmount,
+              bankAllocations: args.vouchers[i].bankAllocations
+            });
+          }
+
+          // check if valid date is entered for instrumentdate in each voucher and convert it to the date if found
+          for (const voucher of lstTargetVouchers) {
+            // iterate through each allocation under first accounting entry to check instrument date
+            for (const allocation of voucher.accountingEntry[0].bankAllocations || []) {
+              const instrumentDate = typeof allocation.instrumentDate === 'string' ? (utility.Date.parse(allocation.instrumentDate, 'yyyy-MM-dd') || undefined) : undefined;
+              allocation.instrumentDate = instrumentDate;
+            }
+          }
+
+          // validate if all the ledger names exist in the system before proceeding by iterating through individual vouchers and accountingEntry lines
+          let lstLedgerNames = args.vouchers.map(v => v.accountingEntry.map(e => e.ledgerName)).flat();
+          let invalidLedgerNames: string[] = await validateLedgers(lstLedgerNames, args.targetCompany);
+          if (invalidLedgerNames.length > 0) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(`Invalid Ledger(s): ${invalidLedgerNames.join(', ')}`) }]
+            };
+          }
+
+          // iterate through each voucher and strip extra decimal places for accounting entry amounts
+          for (const voucher of lstTargetVouchers) {
+            await stripExtraDecimalVoucherAmount(voucher);
+          }
+
+          // validate if the total of accounting entries sum to zero for each voucher
+          for (const voucher of lstTargetVouchers) {
+            const isValid = await validateVoucherDebitCreditBalancing(voucher);
+            if (!isValid) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify('accountingEntry Debit and Credit do not balance, amount must sum to zero') }]
+              };
+            }
+          }
+
+          let objVoucherInput: Map<string, any> = new Map();
+          objVoucherInput.set('vouchers', lstTargetVouchers);
+          if (args.targetCompany) objVoucherInput.set('targetCompany', args.targetCompany);
+          const result = await importMastersTransactions('voucher-receipt-payment-contra', objVoucherInput);
+
+          return {
+            content: [{ type: 'text', text: JSON.stringify(result) }]
+          };
+        } catch (err) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify(err) }]
+          };
+        }
+      }
+    );
+
+    mcpServer.registerTool(
+      'voucher-contra',
+      {
+        title: 'Contra Voucher',
+        description: `creates a contra voucher in Tally Prime used for transferring funds between cash and bank accounts`,
+        inputSchema: {
+          targetCompany: z.string().optional().describe('optional company name. leave it blank or skip this to choose for default company. validate it using list-master tool with collection as company if specified'),
+          vouchers: z.array(z.object({
+            isoptional: z.boolean().optional().default(false).describe('indicates if the voucher is optional, to be used when user wants to be on safe side, if this option is set to true then notify user that they need to manually make it regular to effect the books of accounts'),
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('voucher date'),
+            voucherType: z.string().optional().default('Journal').describe('voucher type validate using list-master tool with collection as vouchertype'),
+            voucherNumber: z.string().optional().describe('voucher number for the voucher'),
+            narration: z.string().optional().describe('narration for the voucher'),
+            accountingEntry: z.array(z.object({
+              ledgerName: z.string().describe('ledger name validate it using list-master tool with collection as ledger'),
+              amount: z.number().describe('amount for the ledger, positive for credit and negative for debit')
+            })).min(2).max(2).describe('accounting entries for the voucher, two entries required, credit portion first and next debit portion, sum of amount should be zero')
+          }))
+        },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: true,
+          idempotentHint: false
+        }
+      },
+      async (args) => {
+        try {
+
+          let lstTargetVouchers: m.VoucherAccounting[] = args.vouchers;
+
+          // Validate voucher type exists in the system before proceeding by iterating through individual vouchers
+          let lstVoucherTypeNames = lstTargetVouchers.map(v => v.voucherType);
+          let lstInvalidVoucherTypes: string[] = await validateVoucherTypeParent(lstVoucherTypeNames, 'Contra', args.targetCompany);
+          if (lstInvalidVoucherTypes.length > 0) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(`Invalid Voucher Type(s): ${lstInvalidVoucherTypes.join(', ')}`) }]
+            };
+          }
+
+          // check if valid date is entered for each voucher, convert date property to Date object in the vouchers object
+          for (const voucher of lstTargetVouchers) {
+            const voucherDate = typeof voucher.date === 'string' ? utility.Date.parse(voucher.date, 'yyyy-MM-dd') : undefined;
+            if (voucherDate === null || voucherDate === undefined) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify(`Invalid date for voucher: ${voucher.date}`) }]
+              };
+            }
+            voucher.date = voucherDate;
+          }
+
+          // validate if all the ledger names exist in the system before proceeding by iterating through individual vouchers and accountingEntry lines
+          let lstLedgerNames = args.vouchers.map(v => v.accountingEntry.map(e => e.ledgerName)).flat();
+          let invalidLedgerNames: string[] = await validateLedgers(lstLedgerNames, args.targetCompany);
+          if (invalidLedgerNames.length > 0) {
+            return {
+              isError: true,
+              content: [{ type: 'text', text: JSON.stringify(`Invalid Ledger(s): ${invalidLedgerNames.join(', ')}`) }]
+            };
+          }
+
+          // obtain list of ledgers under the primary group "Cash-in-Hand", "Bank Accounts", "Bank OD A/c", "Bank OCC A/c" for validation purposes
+          let lstCashBankLedgers = (await queryCollection('Ledger', ['Name'], new Map<string, string>([["fltrIsCashBankLedger", '$$IsEqual:$_PrimaryGroup:"Cash-in-Hand" OR $$IsEqual:$_PrimaryGroup:"Bank Accounts" OR $$IsEqual:$_PrimaryGroup:"Bank OD A/c" OR $$IsEqual:$_PrimaryGroup:"Bank OCC A/c"']]), args.targetCompany)).map(l => l.Name);
+
+          // check if valid date is entered for instrumentdate in each voucher and convert it to the date if found
+          for (const voucher of lstTargetVouchers) {
+            // iterate through each allocation under first accounting entry to check instrument date
+            for (const allocation of voucher.accountingEntry[0].bankAllocations || []) {
+              const instrumentDate = typeof allocation.instrumentDate === 'string' ? (utility.Date.parse(allocation.instrumentDate, 'yyyy-MM-dd') || undefined) : undefined;
+              allocation.instrumentDate = instrumentDate;
+            }
+
+            // iterate through each allocation under second (last) accounting entry to check instrument date
+            for (const allocation of voucher.accountingEntry[1].bankAllocations || []) {
+              const instrumentDate = typeof allocation.instrumentDate === 'string' ? (utility.Date.parse(allocation.instrumentDate, 'yyyy-MM-dd') || undefined) : undefined;
+              allocation.instrumentDate = instrumentDate;
+            }
+          }
+
+          // check if the ledgers used in the vouchers are valid cash/bank ledgers
+          for (const voucher of lstTargetVouchers) {
+            for (const entry of voucher.accountingEntry) {
+              if (!lstCashBankLedgers.includes(entry.ledgerName)) {
+                return {
+                  isError: true,
+                  content: [{ type: 'text', text: JSON.stringify(`Invalid Cash/Bank Ledger: ${entry.ledgerName}`) }]
+                };
+              }
+            }
+          }
+
+          // iterate through each voucher and strip extra decimal places for accounting entry amounts
+          for (const voucher of lstTargetVouchers) {
+            await stripExtraDecimalVoucherAmount(voucher);
+          }
+
+          // validate if the total of accounting entries sum to zero for each voucher
+          for (const voucher of lstTargetVouchers) {
+            const isValid = await validateVoucherDebitCreditBalancing(voucher);
+            if (!isValid) {
+              return {
+                isError: true,
+                content: [{ type: 'text', text: JSON.stringify('accountingEntry Debit and Credit do not balance, amount must sum to zero') }]
+              };
+            }
+          }
+
+          let objVoucherInput: Map<string, any> = new Map();
+          objVoucherInput.set('vouchers', lstTargetVouchers);
+          if (args.targetCompany) objVoucherInput.set('targetCompany', args.targetCompany);
+          const result = await importMastersTransactions('voucher-receipt-payment-contra', objVoucherInput);
+
+          return {
+            content: [{ type: 'text', text: JSON.stringify(result) }]
+          };
+        } catch (err) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: JSON.stringify(err) }]
+          };
+        }
+      }
+    );
+
+  }
 
   return mcpServer;
 }
