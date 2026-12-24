@@ -486,11 +486,18 @@ function extractReport(reportConfig: m.ModelPullReportInfo, reportInputParams: M
             });
             let resultObj = xmlParser.parse(respContent);
 
-            let data: any[] = processRows(resultObj['DATA']['ROW'], reportConfig.output);
+            if (resultObj['DATA'] === undefined) {
+                retval.error = 'Unexpected response received from Tally';
+                return;
+            }
+
+            // DATA without any ROW is a valid report with no records
+            let data: any[] = processRows(resultObj['DATA']['ROW'] || [], reportConfig.output);
             retval.data = data;
 
         } catch (err) {
-            throw err;
+            // report via retval: throwing inside an async promise executor is an unhandled rejection, which terminates the process
+            retval.error = err instanceof Error ? err.message : String(err);
         } finally {
             resolve(retval);
         }
