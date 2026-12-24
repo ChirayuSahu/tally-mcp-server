@@ -91,7 +91,7 @@ app.use('/mcp', checkAuth, async (req: express.Request, res: express.Response, n
 
 
 // Start MCP Server listener
-const httpServer = app.listen(mcpPort, () => console.log(`MCP Server started on port ${mcpPort}`));
+const httpServer = app.listen(mcpPort, '0.0.0.0', () => console.log(`MCP Server started on 0.0.0.0:${mcpPort}`));
 
 // Keep this above the reverse proxy's idle/keep-alive timeout (e.g. IIS ARR). Otherwise Node
 // can close a pooled connection right as the proxy reuses it, hanging the next request
